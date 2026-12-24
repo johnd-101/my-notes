@@ -250,27 +250,27 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration().then
    useEffect(() => { if (user) load(); }, [user]);
 
   useEffect(() => {
-    if (!user || !tasks.length) return;
-    try { JSON.parse(localStorage.getItem("notified-tasks") || "[]").forEach((k: string) => notifiedTasks.current.add(k)); } catch {}
-    const checkTasks = () => {
-      const now = Date.now();
-      tasks.forEach((t) => {
-        if (!t.due_date || t.status === "done") return;
-        const due = new Date(t.due_date).getTime();
-        if (isNaN(due)) return;
-        const key = t.id + "|" + t.due_date;
-        if (due <= now && !notifiedTasks.current.has(key)) {
-          notifiedTasks.current.add(key);
-          try { localStorage.setItem("notified-tasks", JSON.stringify([...notifiedTasks.current].slice(-100))); } catch {}
-          showToast("⏰ Task time reached", t.title + " was due at " + new Date(due).toLocaleString(), "reminder");
-          if ("Notification" in window && Notification.permission === "granted") new Notification("⏰ Task time reached", { body: t.title });
-        }
-      });
-    };
-    checkTasks();
-    const id = setInterval(checkTasks, 15000);
-    return () => clearInterval(id);
-  }, [user, tasks]);
+  if (!user || !tasks.length) return;
+  try { JSON.parse(localStorage.getItem("notified-tasks") || "[]").forEach((k: string) => notifiedTasks.current.add(k)); } catch {}
+  const checkTasks = () => {
+    const now = Date.now();
+    tasks.forEach((t) => {
+      if (!t.due_date || t.status === "done") return;
+      const due = new Date(t.due_date).getTime();
+      if (isNaN(due)) return;
+      const key = t.id + "|" + t.due_date;
+      if (due <= now && !notifiedTasks.current.has(key)) {
+        notifiedTasks.current.add(key);
+        try { localStorage.setItem("notified-tasks", JSON.stringify([...notifiedTasks.current].slice(-100))); } catch {}
+        showToast("⏰ Task time reached", t.title + " was due at " + new Date(due).toLocaleString(), "reminder");
+        if ("Notification" in window && Notification.permission === "granted") new Notification("⏰ Task time reached", { body: t.title });
+      }
+    });
+  };
+  checkTasks();
+  const id = setInterval(checkTasks, 1000);
+  return () => clearInterval(id);
+}, [user, tasks]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setSaving(true); setError(""); let payload: any = {};
@@ -285,7 +285,12 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration().then
     if (res.error && tab === "tasks" && String(res.error.message).includes("notified_at")) { delete payload.notified_at; res = editingId ? await supabase.from(tab).update(payload).eq("id", editingId) : await supabase.from(tab).insert(payload); }
     setSaving(false);
     if (res.error) { setError(res.error.message); showToast("Could not save", res.error.message, "error"); return; }
-    showToast(wasEditing ? "Updated" : "Added", (f.title || f.name || "Item") + (wasEditing ? " was updated." : " was added to " + tab + "."), wasEditing ? "edit" : "success");
+  
+      showToast(wasEditing ? "Updated" : "Added", (f.title || f.name || "Item") + (wasEditing ? " was updated." : " was added to " + tab + "."), wasEditing ? "edit" : "success");
+    if (tab === "tasks" && editingId) {
+      notifiedTasks.current = new Set([...notifiedTasks.current].filter((k) => !k.startsWith(editingId + "|")));
+      try { localStorage.setItem("notified-tasks", JSON.stringify([...notifiedTasks.current])); } catch {}
+    }
     reset(); load();
   }
 
@@ -430,7 +435,33 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration().then
               <textarea value={f.description} onChange={(e) => set("description", e.target.value)} placeholder="Description (optional)" rows={2} className={input} />
               <select value={f.status} onChange={(e) => set("status", e.target.value)} className={input}><option value="pending">Pending</option><option value="doing">Doing</option><option value="done">Done</option></select>
               <select value={f.priority} onChange={(e) => set("priority", e.target.value)} className={input}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
-               <input value={f.due_date} onChange={(e) => set("due_date", e.target.value)} type="datetime-local" title="Select date and time" className={input + " cursor-pointer"} />
+               <div className="flex flex-wrap gap-3 flex-1 min-w-">
+  <input
+    value={(f.due_date || "").slice(0, 10)}
+    onChange={(e) => set("due_date", e.target.value ? e.target.value + "T" + ((f.due_date || "").slice(11, 16) || "09:00") : "")}
+    onClick={(e: any) => { try { e.currentTarget.showPicker(); } catch {} }}
+    type="date"
+    title="Select due date"
+    className={input + " cursor-pointer"}
+  />
+  <input
+    value={(f.due_date || "").slice(11, 16)}
+    onChange={(e) => {
+      const d = (f.due_date || "").slice(0, 10) || new Date().toLocaleDateString("en-CA");
+      set("due_date", e.target.value ? d + "T" + e.target.value : "");
+    }}
+    onClick={(e: any) => { try { e.currentTarget.showPicker(); } catch {} }}
+    type="time"
+    step={60}
+    title="Select due time"
+    className={input + " cursor-pointer"}
+  />
+  {f.due_date && (
+    <button type="button" onClick={() => set("due_date", "")} className={btn + " min-h-8 text-xs bg-zinc-200 dark:bg-zinc-800"}>
+      Clear time
+    </button>
+  )}
+</div>
             </div>
           )}
           {tab === "entries" && (
